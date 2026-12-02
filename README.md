@@ -2,6 +2,23 @@
 
 This repository includes a selection of example implementations of the Google CCaaS Web SDK v3. Full documentation for the web SDK can be found in the (Google CCaaS documentation)[https://cloud.google.com/contact-center/ccai-platform/docs/web-sdk-v3-guide].
 
+## Security notice
+
+`app.js` is a local demo server only. Its `/auth/token` and `/auth/custom_data`
+routes sign JWTs with your `COMPANY_SECRET` for any caller that can reach them,
+so the server binds to `127.0.0.1` by default (override with the `HOST`
+environment variable only if you understand the exposure) and rejects requests
+whose `Host` header is not that address. The signing routes accept
+only the identity fields and `customData` shape the demos send, and they always
+set `iss`, `iat`, and `exp` on the server.
+
+Before you reuse this code outside local development:
+
+- Put a real authentication or session check in front of the signing routes
+  (see `requireAuthenticatedUser` in `app.js`).
+- Derive the user identity and any signed custom data on the server from that
+  session. Don't sign values the browser sends you.
+
 ## Run dev server
 
 To run the development server, follow these steps:
