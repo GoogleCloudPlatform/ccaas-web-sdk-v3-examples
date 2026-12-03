@@ -21,7 +21,9 @@ import jwt from 'jsonwebtoken'
 
 const port = process.env.PORT || 3000;
 // Loopback by default so the demo signer is not reachable from the network.
-const bindHost = process.env.HOST || '127.0.0.1';
+// This uses its own variable because shells and other dev tools often set a
+// generic HOST (tcsh exports it as the machine name).
+const bindHost = process.env.DEMO_BIND_HOST || '127.0.0.1';
 const host = process.env.CCAAS_HOST;
 const secret = process.env.COMPANY_SECRET;
 const companyId = process.env.COMPANY_ID;
@@ -41,6 +43,21 @@ if (!secret) {
   process.exit(1)
 }
 
+// The bind address as a browser writes it in a Host header, for example [::1]
+// for 0:0:0:0:0:0:0:1. Host headers never carry an IPv6 zone ID such as %lo.
+const bindName = bindHost.split('%')[0];
+const bindHostHeader = new URL(`http://${bindName.includes(':') ? `[${bindName}]` : bindName}`).hostname;
+
+// Host header names that always mean this machine only.
+function isLoopbackHost(name) {
+  return name === 'localhost' || name === '[::1]' || /^127(\.\d{1,3}){3}$/.test(name);
+}
+
+if (!isLoopbackHost(bindHostHeader)) {
+  console.warn(`WARNING: DEMO_BIND_HOST=${bindHost} lets other machines reach the /auth/* routes, ` +
+    'which sign JWTs with COMPANY_SECRET for any caller. The Host header check only stops DNS rebinding.');
+}
+
 const app = express();
 
 app.use(stringReplace({
@@ -49,7 +66,7 @@ app.use(stringReplace({
 }));
 // Reject requests whose Host header is not this server, so a DNS-rebinding
 // page cannot reach the signing routes through the loopback bind.
-const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `${bindHost}:${port}`]);
+const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `${bindHostHeader}:${port}`]);
 app.use(function (req, res, next) {
   if (!allowedHosts.has(req.headers.host)) {
     res.status(403).json({ error: 'unexpected Host header' });
@@ -58,7 +75,26 @@ app.use(function (req, res, next) {
   next();
 });
 app.use(serveStatic('demos'));
-app.use(express.json());
+
+// Parse JSON bodies. The parser's own errors (malformed JSON, too large,
+// unsupported charset or encoding, failed decompression) go back as JSON
+// instead of Express's HTML page with a stack trace.
+const parseJsonBody = express.json();
+const BODY_ERROR_MESSAGES = {
+  'entity.parse.failed': 'invalid JSON body',
+  'entity.too.large': 'request body too large',
+  'charset.unsupported': 'unsupported request body encoding',
+  'encoding.unsupported': 'unsupported request body encoding',
+};
+app.use(function (req, res, next) {
+  parseJsonBody(req, res, function (err) {
+    if (err && err.status >= 400 && err.status < 500) {
+      res.status(err.status).json({ error: BODY_ERROR_MESSAGES[err.type] || 'invalid request body' });
+      return;
+    }
+    next(err);
+  });
+});
 
 // SECURITY WARNING: this is a local demo server only. The `/auth/*` routes
 // sign JWTs with COMPANY_SECRET for anyone who can reach them. Before any
@@ -202,16 +238,7 @@ app.post('/auth/custom_data', requireAuthenticatedUser, signedTokenRoute(functio
   return { custom_data: sanitizeCustomData(req.body) };
 }));
 
-// Return malformed JSON bodies as a 400 without Express's HTML stack trace.
-app.use(function (err, req, res, next) {
-  if (err.type === 'entity.parse.failed') {
-    res.status(400).json({ error: 'invalid JSON body' });
-    return;
-  }
-  next(err);
-});
-
 app.listen(port, bindHost, function () {
-  console.log(`Google CCaaS demo listening at http://${bindHost}:${port}`);
+  console.log(`Google CCaaS demo listening at http://${bindHostHeader}:${port}`);
   console.log(`CCaaS host: ${host}`);
 });

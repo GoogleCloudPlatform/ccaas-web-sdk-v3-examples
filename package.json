@@ -8,8 +8,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "jsonwebtoken": "^9.0.2",
+    "express": "^4.22.3",
+    "jsonwebtoken": "^9.0.3",
     "string-replace-middleware": "^1.1.0"
   }
 }
