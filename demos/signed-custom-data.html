@@ -302,7 +302,10 @@
         })
         .then(resp => {
           if (!resp.ok) {
-            throw new Error(`HTTP error! status: ${resp.status}`);
+            // Show the server's reason, for example a custom data key it doesn't allow.
+            return resp.json().catch(() => ({})).then(body => {
+              throw new Error((body && body.error) || `HTTP error! status: ${resp.status}`);
+            });
           }
           return resp.json();
         })
